@@ -1,4 +1,4 @@
-.PHONY: test testleak cover lint fmt tidy clean help
+.PHONY: test testleak cover lint check fmt tidy clean help
 
 test: ## Run unit tests with race detector
 	go test -race ./...
@@ -11,8 +11,14 @@ cover: ## Run tests and open an HTML coverage report
 	go tool cover -html=coverage.out -o coverage.html
 	@echo "wrote coverage.html"
 
-lint: ## Run golangci-lint (must be installed)
+lint: ## Run golangci-lint and the ast-grep rules (both must be installed)
 	golangci-lint run
+	ast-grep test --skip-snapshot-tests
+	ast-grep scan
+
+check: lint test ## Run every CI check that does not need the network
+	for m in . examples; do (cd $$m && go mod tidy -diff && go vet ./... && go fix -diff ./...) || exit 1; done
+	test -z "$$(gofmt -s -l .)"
 
 fmt: ## Format code
 	gofmt -s -w .

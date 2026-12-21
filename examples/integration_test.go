@@ -6,9 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/zkrebbekx/scopex"
-
 	. "github.com/smartystreets/goconvey/convey"
+	"github.com/zkrebbekx/scopex"
 )
 
 // tempFile creates a file and returns a Guard whose cleanup deletes it, so we

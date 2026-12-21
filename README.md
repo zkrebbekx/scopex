@@ -9,7 +9,7 @@ something up and hand ownership out on success but unwind everything on
 failure. `scopex` covers exactly those cases without reaching for `RAII`
 folklore or fighting the garbage collector.
 
-Library is zero-dependency (goconvey is test-only). Go 1.24+.
+Library is zero-dependency (goconvey is test-only). Go 1.26+.
 
 ```go
 import "github.com/zkrebbekx/scopex"
