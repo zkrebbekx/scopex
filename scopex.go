@@ -41,6 +41,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime/debug"
+	"slices"
 	"sync"
 )
 
@@ -143,8 +144,8 @@ func (s *Scope) Close() error {
 	s.mu.Unlock()
 
 	var errs []error
-	for i := len(closers) - 1; i >= 0; i-- {
-		if err := closers[i](); err != nil {
+	for _, closer := range slices.Backward(closers) {
+		if err := closer(); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -223,6 +224,8 @@ func (e *PanicError) Unwrap() error {
 // A recovered panic is wrapped in [*PanicError]; it, any error already in errp,
 // and any cleanup errors are joined with [errors.Join]. When there is neither a
 // panic nor a cleanup error, errp is left untouched.
+//
+//nolint:gocritic,revive // Recover is the deferred function (defer s.Recover(&err)), so recover works, and errp must point at the caller's named result.
 func (s *Scope) Recover(errp *error) {
 	r := recover()
 	cerr := s.Close()

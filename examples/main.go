@@ -11,11 +11,19 @@ import (
 	"github.com/zkrebbekx/scopex/typed"
 )
 
+var (
+	errNoName      = errors.New("dial: empty name")
+	errBuildFailed = errors.New("build failed")
+)
+
 // conn is a stand-in for any resource that must be released — a file, a DB
 // handle, a network connection.
 type conn struct{ name string }
 
 func dial(name string) (*conn, error) {
+	if name == "" {
+		return nil, errNoName
+	}
 	fmt.Printf("  open  %s\n", name)
 	return &conn{name: name}, nil
 }
@@ -27,8 +35,8 @@ func (c *conn) close() error {
 
 func main() {
 	guardDemo()
-	scopeDemo(false)
-	scopeDemo(true)
+	scopeDemo(nil)
+	scopeDemo(errBuildFailed)
 	panicDemo()
 	typedDemo()
 }
@@ -42,10 +50,11 @@ func guardDemo() {
 	fmt.Printf("  using %s\n", g.Value().name)
 }
 
-// scopeDemo: build several dependent resources. If construction fails the
-// Scope unwinds them LIFO; on success Disarm hands ownership onward.
-func scopeDemo(fail bool) {
-	fmt.Printf("== Scope (fail=%v) ==\n", fail)
+// scopeDemo: build several dependent resources. If construction fails with
+// failWith, the Scope unwinds them LIFO; on success (nil) Disarm hands
+// ownership onward.
+func scopeDemo(failWith error) {
+	fmt.Printf("== Scope (fail=%v) ==\n", failWith != nil)
 	_, err := func() (*conn, error) {
 		s := scopex.New()
 		defer func() { _ = s.Close() }()
@@ -55,8 +64,8 @@ func scopeDemo(fail bool) {
 		_ = db
 		_ = tx
 
-		if fail {
-			return nil, errors.New("build failed") // s.Close unwinds tx, db
+		if failWith != nil {
+			return nil, failWith // s.Close unwinds tx, db
 		}
 		s.Disarm() // success: caller owns them now
 		return tx, nil
@@ -78,8 +87,7 @@ func panicDemo() {
 		scopex.Adopt(s, mustGuard(dial("session")))
 		panic("handler blew up")
 	}()
-	var pe *scopex.PanicError
-	if errors.As(err, &pe) {
+	if pe, ok := errors.AsType[*scopex.PanicError](err); ok {
 		fmt.Printf("  recovered: %v\n", pe.Value)
 	}
 }
@@ -93,7 +101,7 @@ func typedDemo() {
 
 	g2, _ := typed.Close(g)
 	_ = g2
-	// _ = typed.Value(g2) // compile error: Value needs Guard[_, Opened]
+	// Calling typed.Value on g2 does not compile: Value needs Guard[_, Opened].
 	fmt.Println("  closed; Value(g2) would not compile")
 }
 

@@ -7,6 +7,8 @@ import (
 	"github.com/zkrebbekx/scopex"
 )
 
+var errBuildFailed = errors.New("build failed")
+
 // A single Guard behaves like a smarter defer: idempotent Close, plus the
 // option to Release ownership.
 func ExampleGuard() {
@@ -39,7 +41,7 @@ func ExampleScope() {
 		}))
 
 		if fail {
-			return errors.New("build failed")
+			return errBuildFailed
 		}
 		s.Disarm() // success: ownership moves on, skip cleanup
 		return nil

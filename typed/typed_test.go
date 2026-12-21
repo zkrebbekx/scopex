@@ -4,10 +4,12 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/zkrebbekx/scopex/typed"
-
 	. "github.com/smartystreets/goconvey/convey"
+
+	"github.com/zkrebbekx/scopex/typed"
 )
+
+var errBoom = errors.New("boom")
 
 func TestOpenAndValue(t *testing.T) {
 	Convey("Given an Opened guard", t, func() {
@@ -41,7 +43,7 @@ func TestCloseTransitions(t *testing.T) {
 
 func TestCloseReturnsCleanupError(t *testing.T) {
 	Convey("Given a guard whose cleanup fails", t, func() {
-		boom := errors.New("boom")
+		boom := errBoom
 		g := typed.Open(0, func(int) error { return boom })
 
 		Convey("When Close is called", func() {

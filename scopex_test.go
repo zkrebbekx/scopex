@@ -4,11 +4,20 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
-
-	"github.com/zkrebbekx/scopex"
+	"testing/synctest"
 
 	. "github.com/smartystreets/goconvey/convey"
+
+	"github.com/zkrebbekx/scopex"
+)
+
+var (
+	errBoom          = errors.New("boom")
+	errNope          = errors.New("nope")
+	errFirst         = errors.New("first")
+	errSecond        = errors.New("second")
+	errSentinel      = errors.New("sentinel")
+	errCleanupFailed = errors.New("cleanup failed")
 )
 
 func TestGuardClose(t *testing.T) {
@@ -27,7 +36,7 @@ func TestGuardClose(t *testing.T) {
 				So(closed, ShouldEqual, 1)
 			})
 
-			Convey("And calling Close again is a no-op", func() {
+			Convey("Then a second Close is a no-op", func() {
 				So(g.Close(), ShouldBeNil)
 				So(closed, ShouldEqual, 1)
 			})
@@ -37,7 +46,7 @@ func TestGuardClose(t *testing.T) {
 
 func TestGuardClosePropagatesError(t *testing.T) {
 	Convey("Given a Guard whose cleanup fails", t, func() {
-		boom := errors.New("boom")
+		boom := errBoom
 		g := scopex.Guarded(0, func(int) error { return boom })
 
 		Convey("When Close is called", func() {
@@ -65,7 +74,7 @@ func TestGuardRelease(t *testing.T) {
 				So(v, ShouldEqual, 42)
 			})
 
-			Convey("And subsequent Close does not run cleanup", func() {
+			Convey("Then a later Close does not run cleanup", func() {
 				So(g.Close(), ShouldBeNil)
 				So(closed, ShouldEqual, 0)
 			})
@@ -87,7 +96,7 @@ func TestAcquire(t *testing.T) {
 	})
 
 	Convey("Given an acquisition that fails", t, func() {
-		fail := errors.New("nope")
+		fail := errNope
 		g, err := scopex.Acquire(
 			func() (string, error) { return "", fail },
 			func(string) error { return nil },
@@ -116,7 +125,7 @@ func TestScopeClosesLIFO(t *testing.T) {
 				So(order, ShouldResemble, []int{3, 2, 1})
 			})
 
-			Convey("And a second Close is a no-op", func() {
+			Convey("Then a second Close is a no-op", func() {
 				order = nil
 				So(s.Close(), ShouldBeNil)
 				So(order, ShouldBeEmpty)
@@ -127,8 +136,8 @@ func TestScopeClosesLIFO(t *testing.T) {
 
 func TestScopeJoinsErrors(t *testing.T) {
 	Convey("Given a Scope where two cleanups fail", t, func() {
-		e1 := errors.New("first")
-		e2 := errors.New("second")
+		e1 := errFirst
+		e2 := errSecond
 		s := scopex.New()
 		s.Defer(func() error { return e1 })
 		s.Defer(func() error { return nil })
@@ -197,7 +206,7 @@ func TestScopeRecoverFromPanic(t *testing.T) {
 				So(len(pe.Stack), ShouldBeGreaterThan, 0)
 			})
 
-			Convey("And cleanup still ran", func() {
+			Convey("Then cleanup still ran", func() {
 				So(cleaned, ShouldEqual, 1)
 			})
 		})
@@ -206,7 +215,7 @@ func TestScopeRecoverFromPanic(t *testing.T) {
 
 func TestScopeRecoverUnwrapsErrorPanic(t *testing.T) {
 	Convey("Given a panic carrying an error value", t, func() {
-		sentinel := errors.New("sentinel")
+		sentinel := errSentinel
 		run := func() (err error) {
 			s := scopex.New()
 			defer s.Recover(&err)
@@ -242,7 +251,7 @@ func TestScopeRecoverNoPanicLeavesErr(t *testing.T) {
 	})
 
 	Convey("Given no panic but a failing cleanup", t, func() {
-		boom := errors.New("cleanup failed")
+		boom := errCleanupFailed
 		run := func() (err error) {
 			s := scopex.New()
 			defer s.Recover(&err)
@@ -261,42 +270,43 @@ func TestScopeRecoverNoPanicLeavesErr(t *testing.T) {
 }
 
 func TestCloseOnCancel(t *testing.T) {
-	Convey("Given a Scope bound to a cancellable context", t, func() {
-		cleaned := make(chan struct{}, 1)
-		s := scopex.New()
-		s.Defer(func() error { cleaned <- struct{}{}; return nil })
-		ctx, cancel := context.WithCancel(context.Background())
-		stop := s.CloseOnCancel(ctx)
-		defer stop()
+	// synctest.Wait returns when every goroutine in the bubble has exited or
+	// is blocked, so the tests know the watcher has run without a sleep.
+	synctest.Test(t, func(t *testing.T) {
+		Convey("Given a Scope bound to a cancellable context", t, func() {
+			cleaned := 0
+			s := scopex.New()
+			s.Defer(func() error { cleaned++; return nil })
+			ctx, cancel := context.WithCancel(t.Context())
+			stop := s.CloseOnCancel(ctx)
+			defer stop()
 
-		Convey("When the context is cancelled", func() {
-			cancel()
+			Convey("When the context is cancelled", func() {
+				cancel()
+				synctest.Wait()
 
-			Convey("Then the Scope is closed by the watcher", func() {
-				select {
-				case <-cleaned:
-				case <-time.After(time.Second):
-					t.Fatal("cleanup did not run on cancel")
-				}
+				Convey("Then the Scope is closed by the watcher", func() {
+					So(cleaned, ShouldEqual, 1)
+				})
 			})
 		})
-	})
 
-	Convey("Given a bound Scope closed manually before cancel", t, func() {
-		count := 0
-		s := scopex.New()
-		s.Defer(func() error { count++; return nil })
-		ctx, cancel := context.WithCancel(context.Background())
-		stop := s.CloseOnCancel(ctx)
+		Convey("Given a bound Scope closed manually before cancel", t, func() {
+			count := 0
+			s := scopex.New()
+			s.Defer(func() error { count++; return nil })
+			ctx, cancel := context.WithCancel(t.Context())
+			stop := s.CloseOnCancel(ctx)
 
-		Convey("When stop and Close run, then the context cancels", func() {
-			stop()
-			So(s.Close(), ShouldBeNil)
-			cancel()
-			time.Sleep(20 * time.Millisecond) // let any stray watcher run
+			Convey("When stop and Close run, then the context cancels", func() {
+				stop()
+				So(s.Close(), ShouldBeNil)
+				cancel()
+				synctest.Wait()
 
-			Convey("Then cleanup ran exactly once (idempotent)", func() {
-				So(count, ShouldEqual, 1)
+				Convey("Then cleanup ran exactly once (idempotent)", func() {
+					So(count, ShouldEqual, 1)
+				})
 			})
 		})
 	})
