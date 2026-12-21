@@ -50,8 +50,14 @@ jobs:
         run: go test -race -tags scopex_debug ./...
 
   lint:
-    name: lint
+    name: lint (${{ matrix.label }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { module: ".", goos: "", goarch: "", label: "." }
+          - { module: "examples", goos: "", goarch: "", label: "examples" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,10 +68,14 @@ jobs:
           cache: true
       - name: golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
         with:
           # Pinned, so a new linter release cannot fail a build that did not
           # change. Bump it on purpose and fix what it finds.
           version: v2.16.0
+          working-directory: ${{ matrix.module }}
 
   hygiene:
     name: tidy, fmt, vet, fix
@@ -80,7 +90,9 @@ jobs:
           cache: true
       # Each step fails when it would change a file, and prints the change.
       - name: go.mod and go.sum are tidy
-        run: for m in . examples; do echo "== $m"; (cd "$m" && go mod tidy -diff) || exit 1; done
+        run: |
+          go mod tidy -diff
+          (cd examples && go mod tidy -diff)
       - name: Code is gofmt-formatted
         run: |
           unformatted=$(gofmt -s -l .)
@@ -90,9 +102,13 @@ jobs:
             exit 1
           fi
       - name: go vet
-        run: for m in . examples; do echo "== $m"; (cd "$m" && go vet ./...) || exit 1; done
+        run: |
+          go vet ./...
+          (cd examples && go vet ./...)
       - name: go fix (modernizers) has nothing to change
-        run: for m in . examples; do echo "== $m"; (cd "$m" && go fix -diff ./...) || exit 1; done
+        run: |
+          go fix -diff ./...
+          (cd examples && go fix -diff ./...)
 
   ast-grep:
     name: ast-grep rules
